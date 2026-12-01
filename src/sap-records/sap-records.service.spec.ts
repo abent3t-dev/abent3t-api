@@ -8,6 +8,7 @@ import { ErpAliasesService } from '../erp-aliases/erp-aliases.service';
 import { TABLERO_MONTO_BASE } from '../common/sql/erp-views.sql';
 import { SapRecordsService } from './sap-records.service';
 import { SAP_PO_EXPORT_COLUMNS } from './sap-records.export';
+import type { SapPurchaseOrderRow } from './sap-records.types';
 import { NO_DISPONIBLE } from '../common/utils/excel-export.util';
 
 /**
@@ -691,6 +692,123 @@ describe('SapRecordsService — comprador de respaldo de Maximo (F1)', () => {
       buyer_name: 'Ana Aurora Mondragón',
       buyer_kind: 'capturo',
     });
+  });
+});
+
+describe('SapRecordsService — descripción de la OC (pedido de Ingrid, 2026-12-01)', () => {
+  type RawCall = [{ sql: string; values: unknown[] }];
+  const rawCalls = (prisma: ReturnType<typeof makeService>['prisma']) =>
+    prisma.$queryRaw.mock.calls as unknown as RawCall[];
+
+  it('capturada en SAP: sus Comentarios sin «Basado en Solicitud de compra N.», sin leer el raw', async () => {
+    const { service, prisma } = makeService();
+    prisma.sap_purchase_orders.findMany.mockResolvedValueOnce([
+      {
+        ...PO_ROW,
+        comments: 'RENOVACION DE EQUIPOS Basado en Solicitud de compra 77.',
+      },
+    ]);
+    const result = await service.listPurchaseOrders({});
+    expect(result.data[0]).toMatchObject({
+      description: 'RENOVACION DE EQUIPOS',
+      description_source: 'comentarios',
+    });
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('migrada: la de su PO de Maximo, en la misma consulta del comprador', async () => {
+    const { service, prisma } = makeService();
+    prisma.sap_purchase_orders.findMany.mockResolvedValueOnce([
+      { ...PO_ROW, maximo_ponum: 'PO104910' },
+    ]);
+    prisma.$queryRaw.mockResolvedValueOnce([
+      {
+        ponum: 'PO104910',
+        requested_by: null,
+        purchase_agent: null,
+        purchase_agent_name: null,
+        created_by: null,
+        description: 'Bomba centrífuga para PTAR',
+      },
+    ]);
+    const result = await service.listPurchaseOrders({});
+    expect(result.data[0]).toMatchObject({
+      description: 'Bomba centrífuga para PTAR',
+      description_source: 'maximo',
+    });
+    expect(rawCalls(prisma)).toHaveLength(1);
+  });
+
+  it('sin texto propio («PO104954 - No Migro»): la primera línea, leída del raw solo para esa OC', async () => {
+    const { service, prisma } = makeService();
+    prisma.sap_purchase_orders.findMany.mockResolvedValueOnce([
+      { ...PO_ROW, comments: 'PO104954 - No Migro' },
+      {
+        ...PO_ROW,
+        id: 'row-2',
+        doc_entry: 9001,
+        comments: 'Servicio de limpieza Basado en Solicitud de compra 5.',
+      },
+    ]);
+    prisma.$queryRaw.mockResolvedValueOnce([
+      { doc_entry: 9000, description: 'Empaque' },
+    ]);
+    const result = await service.listPurchaseOrders({});
+    expect(
+      result.data.map((r) => [r.description, r.description_source]),
+    ).toEqual([
+      ['Empaque', 'linea'],
+      ['Servicio de limpieza', 'comentarios'],
+    ]);
+    const [[query]] = rawCalls(prisma);
+    expect(query.sql).toContain("'ItemDescription'");
+    expect(query.sql).toContain('WITH ORDINALITY');
+    expect(query.values).toEqual([9000]);
+  });
+
+  it('la búsqueda también encuentra por la descripción: Comentarios, primera línea y la PO de Maximo', async () => {
+    const { service, prisma } = makeService();
+    prisma.$queryRaw.mockResolvedValueOnce([{ doc_entry: 9100 }]);
+    await service.listPurchaseOrders({ search: 'bomba' });
+    const [[query]] = rawCalls(prisma);
+    expect(query.sql).toContain('s.comments ILIKE');
+    expect(query.sql).toContain('{DocumentLines,0,ItemDescription}');
+    expect(query.sql).toContain('m.description ILIKE');
+    expect(query.values).toEqual(['%bomba%', '%bomba%', '%bomba%']);
+    const where = (
+      prisma.sap_purchase_orders.findMany.mock.calls[0] as [
+        { where: { OR: Array<Record<string, unknown>> } },
+      ]
+    )[0].where;
+    expect(where.OR).toContainEqual({ doc_entry: { in: [9100] } });
+  });
+
+  it('columna filtrable «descripcion» y «Descripción» en el Excel, junto al número', async () => {
+    const { service, prisma } = makeService();
+    prisma.sap_purchase_orders.findMany.mockResolvedValue([
+      { ...PO_ROW, comments: 'Material para almacén' },
+      {
+        ...PO_ROW,
+        id: 'row-2',
+        doc_entry: 9001,
+        comments: 'Servicio de limpieza',
+      },
+    ]);
+    const result = await service.listPurchaseOrders({
+      filters: JSON.stringify({
+        descripcion: { in: ['Servicio de limpieza'] },
+      }),
+    });
+    expect(result.data.map((r) => r.doc_entry)).toEqual([9001]);
+    expect(SAP_PO_EXPORT_COLUMNS.slice(0, 2).map((c) => c.header)).toEqual([
+      'Número',
+      'Descripción',
+    ]);
+    const exported = await service.listAllForExport('purchase_orders', {});
+    const descripcion = SAP_PO_EXPORT_COLUMNS[1];
+    expect(
+      exported.rows.map((r) => descripcion.value(r as SapPurchaseOrderRow)),
+    ).toEqual(['Material para almacén', 'Servicio de limpieza']);
   });
 });
 

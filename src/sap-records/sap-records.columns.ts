@@ -31,6 +31,8 @@ export function sapPoRequesterText(row: SapPurchaseOrderRow): string | null {
 
 export const SAP_PO_FILTER_COLUMNS: ColumnDefs<SapPurchaseOrderRow> = {
   numero: { type: 'text', value: (r) => r.doc_num },
+  // pedido de Ingrid (2026-12-01): como la descripción de las OC de Maximo
+  descripcion: { type: 'text', value: (r) => r.description },
   // I2: la PO de Maximo de la migrada, igual que en Expeditación
   po_maximo: { type: 'text', value: (r) => r.maximo_ponum },
   origen: { type: 'text', value: sapPoOriginKey },

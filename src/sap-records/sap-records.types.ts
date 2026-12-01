@@ -20,6 +20,7 @@
  */
 
 import type { MontoBase } from '../common/sql/erp-views.sql';
+import type { SapPoDescriptionSource } from './sap-po-description';
 
 export type SapDocStatusKey = 'open' | 'close' | 'cancelled';
 
@@ -84,6 +85,13 @@ export interface SapPurchaseOrderRow extends SapDocBaseRow {
    */
   buyer_name: string | null;
   buyer_kind: 'comprador' | 'capturo' | null;
+  /**
+   * Pedido de Ingrid (2026-12-01): qué se compra. La de su PO de Maximo
+   * (migrada), sus Comentarios sin lo que agrega SAP ni referencias, o la
+   * de su primera línea (`sap-po-description.ts`). null = ninguna.
+   */
+  description: string | null;
+  description_source: SapPoDescriptionSource | null;
 }
 
 export interface SapPurchaseRequestRow extends SapDocBaseRow {

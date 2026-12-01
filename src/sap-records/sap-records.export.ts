@@ -67,6 +67,8 @@ export const sapPoOrigin = (row: SapPurchaseOrderRow) =>
  */
 export const SAP_PO_EXPORT_COLUMNS: ExcelColumn<SapPurchaseOrderRow>[] = [
   { header: 'Número', value: (r) => r.doc_num, kind: 'int', width: 12 },
+  // pedido de Ingrid (2026-12-01): como en el Excel de las OC de Maximo
+  { header: 'Descripción', value: (r) => r.description, width: 44 },
   { header: 'DocEntry', value: (r) => r.doc_entry, kind: 'int', width: 12 },
   { header: 'Origen', value: sapPoOrigin, width: 30 },
   { header: 'PO Maximo', value: (r) => r.maximo_ponum, width: 14 },

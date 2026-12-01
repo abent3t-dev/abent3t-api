@@ -18,6 +18,11 @@ import {
   TABLERO_MONTO_BASE,
 } from '../common/sql/erp-views.sql';
 import { deriveSapLines } from './sap-document-raw';
+import { sapPoDescription } from './sap-po-description';
+import type {
+  SapPoDescription,
+  SapPoDescriptionSource,
+} from './sap-po-description';
 import {
   applyColumnQuery,
   facetOf,
@@ -88,6 +93,10 @@ import {
  * K6 (2026-10-05): la OC trae `subtotal` sin IVA (columna filtrable
  * numérica y export "Subtotal (sin IVA)"); el resumen de OC va en la base
  * del tablero (`TABLERO_MONTO_BASE`) con el subtotal por moneda.
+ *
+ * Pedido de Ingrid (2026-12-01): la descripción de cada OC
+ * (`sap-po-description.ts`), con columna filtrable, búsqueda y Excel, como
+ * la de las OC de Maximo.
  */
 
 const DEFAULT_LIMIT = 20;
@@ -649,7 +658,9 @@ export class SapRecordsService {
 
   /**
    * Filtros de OC: además de proveedor/número, la búsqueda encuentra al
-   * solicitante (vive en la solicitud base) y a quien capturó la OC.
+   * solicitante (vive en la solicitud base), a quien capturó la OC y (pedido
+   * de Ingrid, 2026-12-01) su descripción: los Comentarios, la primera línea
+   * y, en la migrada, la de su PO de Maximo.
    */
   private async poWhere(
     query: SapDocQueryDto,
@@ -662,18 +673,34 @@ export class SapRecordsService {
       extra.push({ maximo_ponum: { contains: number, mode: 'insensitive' } });
     }
     if (search) {
-      const requests = await this.prisma.sap_purchase_requests.findMany({
-        where: {
-          OR: [
-            { requester_name: { contains: search, mode: 'insensitive' } },
-            { requester: { contains: search, mode: 'insensitive' } },
-          ],
-        },
-        select: { doc_entry: true },
-      });
+      const term = `%${search}%`;
+      const [requests, byDescription] = await Promise.all([
+        this.prisma.sap_purchase_requests.findMany({
+          where: {
+            OR: [
+              { requester_name: { contains: search, mode: 'insensitive' } },
+              { requester: { contains: search, mode: 'insensitive' } },
+            ],
+          },
+          select: { doc_entry: true },
+        }),
+        this.prisma.$queryRaw<Array<{ doc_entry: number }>>(Prisma.sql`
+          SELECT s.doc_entry
+          FROM sap_purchase_orders s
+          WHERE s.comments ILIKE ${term}
+             OR s.raw #>> '{DocumentLines,0,ItemDescription}' ILIKE ${term}
+             OR (s.maximo_ponum IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM maximo_purchase_orders m
+                   WHERE m.ponum = s.maximo_ponum AND m.description ILIKE ${term}))`),
+      ]);
       if (requests.length > 0) {
         extra.push({
           base_request_entries: { hasSome: requests.map((r) => r.doc_entry) },
+        });
+      }
+      if (byDescription.length > 0) {
+        extra.push({
+          doc_entry: { in: byDescription.map((r) => Number(r.doc_entry)) },
         });
       }
     }
@@ -745,9 +772,16 @@ export class SapRecordsService {
    * Solicitante de cada OC: requester_name de sus solicitudes base de SAP
    * y, si la creó la integración con Maximo, el REQUESTEDBY de esa OC en
    * Maximo (vista vigente).
+   *
+   * Pedido de Ingrid (2026-12-01): también su descripción
+   * (`sapPoDescription`). La de la PO de Maximo viene en la misma consulta;
+   * la de la primera línea se lee del raw solo para las OC que no la sacan
+   * de Maximo ni de sus Comentarios (leerla de todas cuesta ~0.4 s).
    */
   private async withRequesters<
     T extends {
+      doc_entry: number;
+      comments: string | null;
       base_request_entries: number[];
       maximo_ponum: string | null;
       created_by_name: string | null;
@@ -762,6 +796,8 @@ export class SapRecordsService {
         maximo_po_exists: boolean;
         buyer_name: string | null;
         buyer_kind: BuyerKind;
+        description: string | null;
+        description_source: SapPoDescriptionSource | null;
       }
     >
   > {
@@ -774,6 +810,7 @@ export class SapRecordsService {
     const names = new Map<number, string>();
     const maximoRequesters = new Map<string, string>();
     const maximoBuyers = new Map<string, Buyer>();
+    const maximoDescriptions = new Map<string, string | null>();
     const maximoExists = new Set<string>();
     const [requests, maximo] = await Promise.all([
       entries.length === 0
@@ -791,10 +828,11 @@ export class SapRecordsService {
               purchase_agent: string | null;
               purchase_agent_name: string | null;
               created_by: string | null;
+              description: string | null;
             }>
           >(Prisma.sql`
             SELECT DISTINCT ON (ponum) ponum, requested_by,
-                   purchase_agent, purchase_agent_name, created_by
+                   purchase_agent, purchase_agent_name, created_by, description
             FROM maximo_purchase_orders
             WHERE ponum IN (${Prisma.join(ponums)})
             ORDER BY ponum, coalesce(revisionnum, 0) DESC`),
@@ -803,12 +841,46 @@ export class SapRecordsService {
       const name = r.requester_name ?? r.requester;
       if (name) names.set(r.doc_entry, name);
     }
+    for (const m of maximo) {
+      maximoDescriptions.set(m.ponum, m.description ?? null);
+    }
+    // Descripción: la de Maximo o los Comentarios; sin ninguna, la primera línea
+    const descriptions = new Map<number, SapPoDescription>();
+    for (const row of rows) {
+      descriptions.set(
+        row.doc_entry,
+        sapPoDescription({
+          maximoDescription:
+            row.maximo_ponum === null
+              ? null
+              : (maximoDescriptions.get(row.maximo_ponum) ?? null),
+          comments: row.comments,
+          firstLine: null,
+        }),
+      );
+    }
+    const withoutDescription = rows
+      .filter((row) => descriptions.get(row.doc_entry)?.description === null)
+      .map((row) => row.doc_entry);
     // D6/E4/F1: REQUESTEDBY, PURCHASEAGENT y creador son códigos → alias.
-    const aliasNames = await this.aliases.resolveMany('maximo', [
-      ...maximo.map((m) => m.requested_by),
-      ...maximo.map((m) => m.purchase_agent ?? null),
-      ...maximo.map((m) => m.created_by ?? null),
+    const [aliasNames, firstLines] = await Promise.all([
+      this.aliases.resolveMany('maximo', [
+        ...maximo.map((m) => m.requested_by),
+        ...maximo.map((m) => m.purchase_agent ?? null),
+        ...maximo.map((m) => m.created_by ?? null),
+      ]),
+      this.firstLineDescriptions(withoutDescription),
     ]);
+    for (const line of firstLines) {
+      descriptions.set(
+        Number(line.doc_entry),
+        sapPoDescription({
+          maximoDescription: null,
+          comments: null,
+          firstLine: line.description,
+        }),
+      );
+    }
     for (const m of maximo) {
       maximoExists.add(m.ponum);
       if (m.requested_by) {
@@ -841,10 +913,13 @@ export class SapRecordsService {
         name: row.created_by_name,
         kind: row.created_by_name ? 'capturo' : null,
       };
+      const description = descriptions.get(row.doc_entry);
       return {
         ...row,
         buyer_name: buyer.name,
         buyer_kind: buyer.kind,
+        description: description?.description ?? null,
+        description_source: description?.source ?? null,
         maximo_po_exists:
           row.maximo_ponum !== null && maximoExists.has(row.maximo_ponum),
         maximo_requested_by:
@@ -860,6 +935,31 @@ export class SapRecordsService {
         ],
       };
     });
+  }
+
+  /**
+   * Pedido de Ingrid (2026-12-01): la descripción de la primera línea que la
+   * trae (ItemDescription), en el orden en que SAP manda las líneas (el del
+   * detalle).
+   */
+  private async firstLineDescriptions(
+    docEntries: number[],
+  ): Promise<Array<{ doc_entry: number; description: string | null }>> {
+    if (docEntries.length === 0) return [];
+    return this.prisma.$queryRaw<
+      Array<{ doc_entry: number; description: string | null }>
+    >(Prisma.sql`
+      SELECT s.doc_entry,
+             (SELECT l.value ->> 'ItemDescription'
+                FROM jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(s.raw -> 'DocumentLines') = 'array'
+                            THEN s.raw -> 'DocumentLines' ELSE '[]'::jsonb END)
+                     WITH ORDINALITY AS l(value, ord)
+               WHERE btrim(coalesce(l.value ->> 'ItemDescription', '')) <> ''
+               ORDER BY l.ord
+               LIMIT 1) AS description
+      FROM sap_purchase_orders s
+      WHERE s.doc_entry IN (${Prisma.join(docEntries)})`);
   }
 
   private buildWhere(
