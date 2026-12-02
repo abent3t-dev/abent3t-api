@@ -8,7 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   resumir,
   resumirDevoluciones,
-  SIN_COSTO,
+  totalesDe,
   type FilaExistencia,
 } from './almacen-resumen';
 
@@ -18,8 +18,6 @@ export const sinZona = (d: Date | null): string | null =>
 
 const num = (d: Prisma.Decimal | null): number | null =>
   d === null ? null : Number(d);
-const redondea = (x: number) => Math.round(x * 1e6) / 1e6;
-const r4 = (x: number) => Math.round(x * 10000) / 10000;
 
 export interface Ubicacion {
   clave: string;
@@ -55,6 +53,25 @@ const CAMPOS_CORTE = {
 
 type Corte = Prisma.almacen_cortesGetPayload<{ select: typeof CAMPOS_CORTE }>;
 
+/**
+ * Los almacenes de un filtro: la clave de una ubicación o el nombre de un
+ * grupo (todas las suyas). Sin filtro, null (todos). Una ubicación que no
+ * está, 400. Lo usan los cortes cargados y las consultas.
+ */
+export function almacenesDelFiltro(
+  lista: Ubicacion[],
+  alcance: string,
+  ubicacion?: string,
+): string[] | null {
+  const u = ubicacion?.trim();
+  if (!u) return null;
+  if (!lista.length && u === alcance) return null;
+  if (lista.some((x) => x.clave === u)) return [u];
+  const delGrupo = lista.filter((x) => x.grupo === u).map((x) => x.clave);
+  if (delGrupo.length) return delGrupo;
+  throw new BadRequestException('No existe esa ubicación en el corte');
+}
+
 const ubicacionesDe = (c: Corte): Ubicacion[] =>
   Array.isArray(c.ubicaciones) ? (c.ubicaciones as unknown as Ubicacion[]) : [];
 
@@ -82,6 +99,8 @@ function corteDto(c: Corte) {
     archivo: { nombre: c.archivo_nombre, sha256: c.archivo_sha256 },
     cargadoEn: c.cargado_en.toISOString(),
     reemplazadoEn: c.reemplazado_en ? c.reemplazado_en.toISOString() : null,
+    /** Solo en las consultas a otra fecha (almacen-consulta.service.ts). */
+    consulta: null,
   };
 }
 
@@ -117,14 +136,7 @@ export class AlmacenService {
    * de un grupo (todas las suyas). Sin filtro, null (todos).
    */
   private almacenesDe(c: Corte, ubicacion?: string): string[] | null {
-    const u = ubicacion?.trim();
-    if (!u) return null;
-    const lista = ubicacionesDe(c);
-    if (!lista.length && u === c.almacen) return null;
-    if (lista.some((x) => x.clave === u)) return [u];
-    const delGrupo = lista.filter((x) => x.grupo === u).map((x) => x.clave);
-    if (delGrupo.length) return delGrupo;
-    throw new BadRequestException('No existe esa ubicación en el corte');
+    return almacenesDelFiltro(ubicacionesDe(c), c.almacen, ubicacion);
   }
 
   /**
@@ -173,23 +185,11 @@ export class AlmacenService {
       importePesosOc: num(f.importe_pesos_oc),
       origen: f.origen,
     }));
-    const sin = paraResumen.filter((f) => f.origen === SIN_COSTO);
     return {
       ...corteDto(c),
       filtro: ubicacion?.trim() || null,
       almacenes: almacenes ?? [...new Set(paraResumen.map((f) => f.almacen))],
-      totales: {
-        pesos: redondea(
-          paraResumen.reduce((s, f) => s + (f.importePesos ?? 0), 0),
-        ),
-        pesosOc: redondea(
-          paraResumen.reduce((s, f) => s + (f.importePesosOc ?? 0), 0),
-        ),
-        articulos: new Set(paraResumen.map((f) => f.parte)).size,
-        unidades: r4(paraResumen.reduce((s, f) => s + f.cantidad, 0)),
-        sinValuarArticulos: new Set(sin.map((f) => f.parte)).size,
-        sinValuarUnidades: r4(sin.reduce((s, f) => s + f.cantidad, 0)),
-      },
+      totales: totalesDe(paraResumen),
       notas: (notas?.notas ?? []) as [string, string][],
       resumen: resumir(paraResumen, sinZona(c.fecha_corte)!),
     };

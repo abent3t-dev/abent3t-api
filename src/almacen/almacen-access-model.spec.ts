@@ -1,5 +1,5 @@
 /**
- * Modelo de acceso de Almacén (0026): como en FP&A, TODOS los handlers llevan
+ * Modelo de acceso de Almacén (0026 y 0029): como en FP&A, TODOS los handlers llevan
  * @Roles, también los GET, y solo entran super_admin y almacen_consulta. Este
  * spec lo pinza por reflexión sobre la metadata real del controller, sin
  * levantar la app. El módulo es de solo lectura: no hay rutas que escriban.
@@ -51,8 +51,13 @@ function collectRoutes(): RouteInfo[] {
 describe('Almacén — modelo de acceso del controller', () => {
   const routes = collectRoutes();
 
-  it('encuentra las cinco rutas de consulta, todas GET', () => {
+  it('encuentra las diez rutas de consulta, todas GET: los cortes cargados y las consultas a otra fecha (0029)', () => {
     expect(routes.map((r) => `${r.method} ${r.route}`).sort()).toEqual([
+      'GET /almacen/consultas',
+      'GET /almacen/consultas/:corte',
+      'GET /almacen/consultas/:corte/devoluciones',
+      'GET /almacen/consultas/:corte/excel',
+      'GET /almacen/consultas/:corte/existencias',
       'GET /almacen/cortes',
       'GET /almacen/cortes/:id',
       'GET /almacen/cortes/:id/devoluciones',

@@ -2443,3 +2443,28 @@ model almacen_devoluciones {
   @@unique([corte_id, orden], map: "uq_almacen_devoluciones_orden")
   @@index([corte_id, parte], map: "ix_almacen_devoluciones_corte_parte")
 }
+
+/// Almacén (0029): una lectura de Maximo con las tablas que usa el cálculo del
+/// inventario al corte (src/almacen/consulta/), para consultar el inventario a
+/// cualquier fecha y hora entre consulta_desde y consulta_hasta (pedido de
+/// Mariana del 2-dic). datos es el paquete almacen-base/1 tal cual (.json.gz);
+/// la llave de la carga es su sha256. La carga `npm run almacen:cargar-base`;
+/// una sola publicada (índice parcial en SQL) y nada se borra. Las fechas son
+/// hora de México, sin zona, como en almacen_cortes.
+model almacen_bases {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  formato         String    @db.VarChar(30)
+  lectura_archivo String    @db.VarChar(120)
+  lectura_sha256  String    @db.Char(64)
+  leido_desde     DateTime  @db.Timestamp(0)
+  leido_hasta     DateTime  @db.Timestamp(0)
+  consulta_desde  DateTime  @db.Timestamp(0)
+  consulta_hasta  DateTime  @db.Timestamp(0)
+  datos           Bytes
+  datos_sha256    String    @unique(map: "uq_almacen_bases_datos") @db.Char(64)
+  filas           Json
+  estado          String    @default("publicado") @db.VarChar(12)
+  cargado_por     String    @db.VarChar(120)
+  cargado_en      DateTime  @default(now()) @db.Timestamptz(6)
+  reemplazado_en  DateTime? @db.Timestamptz(6)
+}

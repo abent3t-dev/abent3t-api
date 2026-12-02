@@ -34,6 +34,7 @@
     "fpa:b27-leer": "ts-node -T scripts/fpa-b27-leer.ts",
     "fpa:b27": "ts-node -T scripts/fpa-b27.ts",
     "almacen:cargar": "ts-node -T scripts/almacen-cargar.ts",
+    "almacen:cargar-base": "ts-node -T scripts/almacen-cargar-base.ts",
     "sap:smoke": "node scripts/smoke-sap-b1.mjs"
   },
   "dependencies": {

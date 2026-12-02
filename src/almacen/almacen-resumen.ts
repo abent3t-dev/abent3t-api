@@ -109,6 +109,20 @@ export function tramoAntiguedad(
  * suman el total del corte (a centavos, la dona daba un centavo de más).
  */
 const redondea = (x: number) => Math.round(x * 1e6) / 1e6;
+const r4 = (x: number) => Math.round(x * 10000) / 10000;
+
+/** Los totales de unas existencias (las de un filtro): importes con los dos tipos de cambio, artículos, unidades y lo que va sin costo. */
+export function totalesDe(filas: FilaExistencia[]) {
+  const sin = filas.filter((f) => f.origen === SIN_COSTO);
+  return {
+    pesos: redondea(filas.reduce((s, f) => s + (f.importePesos ?? 0), 0)),
+    pesosOc: redondea(filas.reduce((s, f) => s + (f.importePesosOc ?? 0), 0)),
+    articulos: new Set(filas.map((f) => f.parte)).size,
+    unidades: r4(filas.reduce((s, f) => s + f.cantidad, 0)),
+    sinValuarArticulos: new Set(sin.map((f) => f.parte)).size,
+    sinValuarUnidades: r4(sin.reduce((s, f) => s + f.cantidad, 0)),
+  };
+}
 
 function agrupar(
   filas: FilaExistencia[],
