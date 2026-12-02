@@ -14,6 +14,7 @@ import { ErpAliasesService } from '../erp-aliases/erp-aliases.service';
 import {
   andYear,
   poSubtotalColumns,
+  sapPoDuplicatedInMaximo,
   sapPoMonto,
   TABLERO_MONTO_BASE,
 } from '../common/sql/erp-views.sql';
@@ -716,13 +717,12 @@ export class SapRecordsService {
     // OR contra doc_entry ni subcadenas, que abrían OC sin relación
     if (query.doc_num !== undefined) g1.push({ doc_num: query.doc_num });
     if (query.counted_once === 'true') {
+      // la misma D1 que el top de proveedores (la PO sigue viva en Maximo)
       const duplicated = await this.prisma.$queryRaw<Array<{ ponum: string }>>(
         Prisma.sql`
           SELECT DISTINCT s.maximo_ponum AS ponum
           FROM sap_purchase_orders s
-          WHERE s.maximo_ponum IS NOT NULL
-            AND EXISTS (SELECT 1 FROM maximo_purchase_orders m
-                        WHERE m.ponum = s.maximo_ponum)`,
+          WHERE ${sapPoDuplicatedInMaximo('s')}`,
       );
       if (duplicated.length > 0) {
         g1.push({

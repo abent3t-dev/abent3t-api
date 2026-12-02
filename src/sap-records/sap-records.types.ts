@@ -65,7 +65,10 @@ export interface SapPurchaseOrderRow extends SapDocBaseRow {
   /** InternalKey y nombre del usuario de SAP que capturó la OC. */
   user_sign: number | null;
   created_by_name: string | null;
-  /** PONUM de Maximo si la OC la creó la integración Maximo → SAP. */
+  /**
+   * PONUM de Maximo de la OC: la de la integración Maximo → SAP, su
+   * NumAtCard o (mapper 1.4.0) la PO anotada en sus Comentarios.
+   */
   maximo_ponum: string | null;
   /**
    * D1: la OC migrada EXISTE en el staging de Maximo → se cuenta una sola
@@ -208,7 +211,10 @@ export interface SapSummary {
   purchaseRequests: SapEntitySummary;
   /** Cola de autorización de SAP (B5): pendientes en staging. */
   approvalRequests: { total: number; pending: number };
-  /** D1: OC creadas desde Maximo (NumAtCard = PONUM) y cuántas existen allá. */
+  /**
+   * D1: OC ligadas a una PO de Maximo (NumAtCard o Comentarios) y cuántas
+   * existen allá.
+   */
   migradas: { total: number; en_maximo: number };
   lastSync: {
     purchase_orders: SapLastSyncRun | null;

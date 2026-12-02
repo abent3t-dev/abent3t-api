@@ -34,7 +34,10 @@
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { ErpAliasesService } from '../erp-aliases/erp-aliases.service';
-import { TABLERO_MONTO_BASE } from '../common/sql/erp-views.sql';
+import {
+  andSapPoCountedOnce,
+  TABLERO_MONTO_BASE,
+} from '../common/sql/erp-views.sql';
 import {
   abentAmounts,
   mergeAmounts,
@@ -993,11 +996,14 @@ const mxBuyer = (o: (typeof MAXIMO_OC)[number]) => ({
   rq_buyer_name: o.rq_buyer_name,
 });
 
-/** D1 tal como lo arma `andSapPoCountedOnce('po')` (texto normalizado). */
-const D1_SAP_PO =
-  'AND NOT (po.maximo_ponum IS NOT NULL AND EXISTS ( SELECT 1 FROM maximo_purchase_orders m WHERE m.ponum = po.maximo_ponum))';
-
 const norm = (sql: string) => sql.replace(/\s+/g, ' ');
+
+/**
+ * D1 tal como lo arma `andSapPoCountedOnce('po')` (texto normalizado). Las
+ * PO de prueba no traen estatus: todas siguen vivas en Maximo. La regla de
+ * la PO viva la fija `erp-views.sql.spec.ts`.
+ */
+const D1_SAP_PO = norm(andSapPoCountedOnce('po').sql);
 
 /** GROUP BY de juguete: suma como numeric de Postgres (texto a centavos). */
 function groupBy<T>(

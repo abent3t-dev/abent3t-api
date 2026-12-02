@@ -36,7 +36,9 @@ import { SapMappingError } from './sap.errors';
 // (o su recuperación al arrancar) re-mapea OC, solicitudes y proveedores, y la
 // cola de autorización ya es full en cada tick horario. Ese re-mapeo sale
 // 'remapped', sin tocar last_changed_at; 'updated' es solo un raw distinto.
-export const SAP_MAPPER_VERSION = '1.3.0';
+// 1.4.0 (2026-12-01): sin la PO de Maximo en NumAtCard, la anotada al
+// principio de los Comentarios (`maximoPonumFromComments`).
+export const SAP_MAPPER_VERSION = '1.4.0';
 
 /**
  * Moneda local de la sociedad (PRD_ABENT, validado 2026-09-23). `DocTotal`,
@@ -82,7 +84,7 @@ export function toSapPurchaseOrder(raw: unknown): SapPurchaseOrderDto {
     currency,
     openTotal: openTotal(lines, docTotal),
     userSign: toIntOrNull(doc.UserSign),
-    maximoPonum: maximoPonum(doc),
+    maximoPonum: maximoPonumOf(doc),
     createdByName: null,
     baseRequestEntries: [
       ...new Set(
@@ -258,18 +260,70 @@ function cancelFields(doc: {
 const MAXIMO_PONUM_PATTERN = /^PO\d+$/;
 
 /**
- * PONUM de Maximo de una OC de SAP: `NumAtCard` cuando la creó la
- * integración (trae U_POID) o cuando tiene el formato de PONUM (en 2024 se
- * capturaban a mano con esa referencia). Validado en PRD_ABENT 2026-09-23:
- * 1,597 OC con NumAtCard = PO…; el resto de las referencias son del
- * proveedor (cotizaciones, facturas) y se ignoran.
+ * PONUM de Maximo de una OC de SAP: el de `NumAtCard` y, si no trae, el de
+ * sus Comentarios (1.4.0). Es la liga de D1 (la OC se cuenta del lado de
+ * Maximo), del origen, del solicitante, del comprador y de la descripción.
  */
-function maximoPonum(doc: SapRawPurchaseOrder): string | null {
+export function maximoPonumOf(doc: SapRawPurchaseOrder): string | null {
+  return maximoPonumFromNumAtCard(doc) ?? maximoPonumFromComments(doc.Comments);
+}
+
+/**
+ * `NumAtCard` cuando la creó la integración (trae U_POID) o cuando tiene el
+ * formato de PONUM (en 2024 se capturaban a mano con esa referencia).
+ * Validado en PRD_ABENT 2026-09-23: 1,597 OC con NumAtCard = PO…; el resto
+ * de las referencias son del proveedor (cotizaciones, facturas) y se ignoran.
+ */
+export function maximoPonumFromNumAtCard(doc: {
+  NumAtCard?: unknown;
+  U_POID?: unknown;
+}): string | null {
   const ref = toTextOrNull(doc.NumAtCard);
   if (ref === null) return null;
   const fromIntegration =
     toTextOrNull(doc.U_POID) !== null || toIntOrNull(doc.U_POID) !== null;
   return fromIntegration || MAXIMO_PONUM_PATTERN.test(ref) ? ref : null;
+}
+
+/** La PO en el texto: «PO104954», «PO 104954», «PO-104954» o «PO PO104954». */
+const PO_EN_COMENTARIO = String.raw`po\s*-?\s*(?:po\s*)?(\d{6,7})(?!\d)`;
+/** Las frases con que Compras antepone la PO. */
+const ANTES_DE_LA_PO = String.raw`(?:este\s+pedido\s+corresponde\s+a\s+la|corresponde\s+a\s+la|p[ae]dido\s+basado\s+en|basad[oa]s?\s+d?e?n(?:\s+(?:la|el))?(?:\s+(?:pedido|oc))?|sap|no\s+m[ij]gr[oó])`;
+const PO_AL_PRINCIPIO = new RegExp(
+  String.raw`^(?:${ANTES_DE_LA_PO}\s*)?${PO_EN_COMENTARIO}`,
+  'iu',
+);
+/** «… - Basado en PO103702» en medio del comentario. */
+const BASADO_EN_PO = new RegExp(
+  String.raw`\bbasad[oa]s?\s+d?e?n(?:\s+(?:la|el))?(?:\s+(?:pedido|oc))?\s*${PO_EN_COMENTARIO}`,
+  'iu',
+);
+/** Un complemento es otra compra ligada a la PO, no la misma. */
+const COMPLEMENTO = /\bcompl(?:emento|ento)\b/iu;
+
+/**
+ * 1.4.0 (2026-12-01, decisión de Alex): desde abril de 2026, cuando una PO de
+ * Maximo no pasa a SAP, Compras captura la OC a mano y anota la PO solo en
+ * los Comentarios («PO104954 - No Migro», «Basado en PO104913 -No migró a
+ * SAP»), con NumAtCard vacío. Es la misma compra si la PO va:
+ *  - al principio, sola o detrás de la frase de referencia («ESTE PEDIDO
+ *    CORRESPONDE A LA PO …», «Basado en la …», «Basado en pedido …», «Pedido
+ *    basado en …», «SAP …», «No migró …», «Corresponde a la …»);
+ *  - o detrás de «Basado en» en medio del texto («Reemplazo de tubería … -
+ *    Basado en PO103702»).
+ * Con varias PO, la primera. No se liga un complemento («Complemento de
+ * PO103628», «Complento de OC 4502 CAPEX PO103574»: otra compra), ni una PO
+ * mencionada en medio de otro texto, ni la que va detrás de un pedido de SAP
+ * («Basado en pedido 2574 PO 102851»). Si la PO no existe en Maximo o está
+ * cancelada allá, D1 sigue contando la OC en SAP.
+ */
+export function maximoPonumFromComments(comments: unknown): string | null {
+  const text = toTextOrNull(comments);
+  if (text === null) return null;
+  const limpio = text.replace(/\s+/g, ' ').replace(/^["“”'´`\s#*.\-–—]+/, '');
+  if (COMPLEMENTO.test(limpio)) return null;
+  const match = PO_AL_PRINCIPIO.exec(limpio) ?? BASADO_EN_PO.exec(limpio);
+  return match ? `PO${match[1]}` : null;
 }
 
 function isForeign(currency: string | null): boolean {

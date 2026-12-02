@@ -6,11 +6,12 @@ import { Prisma } from '@prisma/client';
  *
  *  - Vista VIGENTE de Maximo (mayor revisión por clave natural), misma
  *    definición que Int-5.
- *  - D1: una OC de SAP que nació en Maximo (`maximo_ponum`, NumAtCard =
- *    PONUM) y que EXISTE en el staging de Maximo se cuenta UNA sola vez en
+ *  - D1: una OC de SAP ligada a una PO de Maximo (`maximo_ponum`: NumAtCard
+ *    = PONUM o, desde el mapper 1.4.0, la PO anotada en los Comentarios)
+ *    cuya PO sigue viva en el staging de Maximo se cuenta UNA sola vez en
  *    los totales combinados: se descuenta del lado de SAP (Maximo la tiene
  *    con su historial de aprobación). Si el PONUM no existe en Maximo
- *    (captura manual con referencia inventada) la OC sí cuenta.
+ *    (referencia inventada) o la PO está cancelada allá, la OC sí cuenta.
  *
  * Bloque K (2026-10-05): las vistas de Maximo viven SOLO aquí (se borraron
  * las copias de maximo-records, purchase-reports y expeditación). Las de
@@ -133,11 +134,21 @@ export function montoBaseNota(base: MontoBase): string {
  * Condición "la OC de SAP está duplicada en Maximo" para una tabla/alias
  * `sap_purchase_orders` referida como `alias`. Úsala negada para contar una
  * vez: `AND NOT (${sapPoDuplicatedInMaximo('s')})`.
+ *
+ * 2026-12-01: solo si su PO sigue VIVA en Maximo (la revisión vigente no
+ * está cancelada), porque Maximo no cuenta una PO cancelada. Antes bastaba
+ * con que existiera, y esa compra no se contaba en ningún lado.
  */
 export function sapPoDuplicatedInMaximo(alias: string): Prisma.Sql {
   const col = Prisma.raw(`${alias}.maximo_ponum`);
   return Prisma.sql`(${col} IS NOT NULL AND EXISTS (
-    SELECT 1 FROM maximo_purchase_orders m WHERE m.ponum = ${col}))`;
+    SELECT 1 FROM maximo_purchase_orders m
+    WHERE m.ponum = ${col}
+      AND coalesce(m.status, '') NOT IN ('CAN', 'CANCEL')
+      AND NOT EXISTS (
+        SELECT 1 FROM maximo_purchase_orders r
+        WHERE r.ponum = m.ponum AND coalesce(r.siteid, '') = coalesce(m.siteid, '')
+          AND coalesce(r.revisionnum, 0) > coalesce(m.revisionnum, 0))))`;
 }
 
 /** `AND NOT (duplicada)` listo para pegar en un WHERE sobre `alias`. */

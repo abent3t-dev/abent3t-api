@@ -60,8 +60,9 @@ export class SapDocQueryDto extends ColumnFilterablePaginationDto {
   year?: number;
 
   /**
-   * D1 (2026-09-23), solo OC: `sap` = capturadas en SAP; `maximo` = creadas
-   * por la integración desde Maximo (NumAtCard = PONUM).
+   * D1 (2026-09-23), solo OC: `sap` = capturadas en SAP; `maximo` = ligadas
+   * a una PO de Maximo (NumAtCard = PONUM o, desde el mapper 1.4.0, la PO
+   * anotada en los Comentarios).
    */
   @IsOptional()
   @IsIn(['sap', 'maximo'])

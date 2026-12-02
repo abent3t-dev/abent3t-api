@@ -2,7 +2,8 @@
  * Pedido de Ingrid (2026-12-01): la descripción de cada OC en Órdenes SAP,
  * como la «Descripción» de Órdenes Maximo. La OC de SAP no trae un campo de
  * descripción; se arma así:
- *  - migrada de Maximo (NumAtCard = PONUM): la descripción de su PO allá;
+ *  - migrada de Maximo (ligada a su PO por NumAtCard o por los
+ *    Comentarios): la descripción de su PO allá;
  *  - capturada en SAP: sus Comentarios, que es donde Compras escribe qué se
  *    compra, sin el texto que agrega SAP («Basado en Solicitud de compra
  *    N.», a veces cortado en el límite de 254 caracteres) ni la referencia

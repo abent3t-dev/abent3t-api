@@ -2,6 +2,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
   andBetween,
+  andSapPoCountedOnce,
   CURRENT_MAXIMO_PRS,
   maximoContractPrPending,
   maximoGestionSql,
@@ -13,6 +14,7 @@ import {
   montoBaseNota,
   poSubtotalColumns,
   sapGestionSql,
+  sapPoDuplicatedInMaximo,
   sapPoMonto,
   TABLERO_MONTO_BASE,
 } from './erp-views.sql';
@@ -173,5 +175,22 @@ describe('K6: dos bases de montos de OC', () => {
     expect(montoBaseNota('con_iva')).toMatch(/^con IVA/);
     expect(montoBaseNota('sin_iva')).toMatch(/^sin IVA/);
     expect(montoBaseNota('sin_iva')).toContain('sin subtotal no suman');
+  });
+});
+
+describe('D1 (2026-12-01): la OC de SAP se descuenta solo si su PO sigue viva en Maximo', () => {
+  it('liga por maximo_ponum (NumAtCard o la PO de los Comentarios) y exige la revisión vigente no cancelada', () => {
+    const d1 = text(sapPoDuplicatedInMaximo('s'));
+    expect(d1).toContain('s.maximo_ponum IS NOT NULL AND EXISTS (');
+    expect(d1).toContain('WHERE m.ponum = s.maximo_ponum');
+    // Maximo no cuenta una PO cancelada: si lo está, la OC cuenta en SAP
+    expect(d1).toContain("AND coalesce(m.status, '') NOT IN ('CAN', 'CANCEL')");
+    // la revisión vigente de su sitio, como CURRENT_MAXIMO_POS
+    expect(d1).toContain(
+      "AND NOT EXISTS ( SELECT 1 FROM maximo_purchase_orders r WHERE r.ponum = m.ponum AND coalesce(r.siteid, '') = coalesce(m.siteid, '') AND coalesce(r.revisionnum, 0) > coalesce(m.revisionnum, 0))",
+    );
+    expect(text(andSapPoCountedOnce('po'))).toBe(
+      `AND NOT ${text(sapPoDuplicatedInMaximo('po'))}`,
+    );
   });
 });

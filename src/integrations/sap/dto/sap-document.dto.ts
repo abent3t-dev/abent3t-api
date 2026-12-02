@@ -77,7 +77,8 @@ export interface SapPurchaseOrderDto extends SapDocumentBaseDto {
   userSign: number | null;
   /**
    * PONUM de Maximo cuando la OC la creó la integración Maximo → SAP
-   * (U_POID presente; NumAtCard = PONUM). Ahí vive su solicitante.
+   * (U_POID presente; NumAtCard = PONUM) o la capturaron a mano con la PO en
+   * NumAtCard o, desde 1.4.0, en los Comentarios. Ahí vive su solicitante.
    */
   maximoPonum: string | null;
   /**
