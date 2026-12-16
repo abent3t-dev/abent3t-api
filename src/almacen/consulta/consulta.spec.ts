@@ -585,9 +585,35 @@ describe('Almacén — la zona de recepción, por cantidad', () => {
   it('cada cierre de mes pasa la revisión', () => {
     const cortes = cortesDeRevision(conZona);
     expect(cortes[0]).toBe('2019-01-31T23:59:59');
-    expect(cortes[cortes.length - 1]).toBe('2026-11-18T16:29:00');
+    expect(cortes.slice(-2)).toEqual([
+      '2026-11-18T16:29:00',
+      '2026-11-18T16:29:35',
+    ]);
     for (const c of [...cortes, '2026-02-04T00:00:00'])
       expect(revisarCorte(conZona, c).problemas).toEqual([]);
+  });
+
+  it('con el rango hasta antes de la lectura, el saldo de Maximo se revisa al momento de la lectura', () => {
+    const cortada = leerBase(
+      armarBase(T, {
+        consulta: {
+          desde: '2019-01-01T00:00:00',
+          hasta: '2026-10-15T23:59:00',
+        },
+      }),
+    ).base;
+    const cortes = cortesDeRevision(cortada);
+    expect(cortes.slice(-3)).toEqual([
+      '2026-09-30T23:59:59',
+      '2026-10-15T23:59:00',
+      '2026-11-18T16:29:35',
+    ]);
+    for (const c of cortes)
+      expect(revisarCorte(cortada, c).problemas).toEqual([]);
+    // A su último momento falta la devolución del 20-oct: ahí no es el saldo de hoy.
+    expect(
+      crearModelo(cortada, '2026-10-15T23:59:00').saldo.get('A1|CENTRAL'),
+    ).toBe(11);
   });
 
   it('la revisión ve lo que no cuadra: un saldo de hoy que no explica ningún movimiento en la zona', () => {

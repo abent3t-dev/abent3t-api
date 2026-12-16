@@ -116,8 +116,10 @@ async function main() {
     return;
   }
   const negativos = revisados.filter((r) => r.negativos).length;
+  const { hasta } = base.consulta;
+  const lectura = base.fuente.inicio > hasta ? base.fuente.inicio : null;
   log(
-    `  Prueba: los ${revisados.length - 1} cierres de mes y el ${base.consulta.hasta} pasan la revisión; al ${base.consulta.hasta} el saldo es el de Maximo. En ${negativos} cierres el cálculo deja algún saldo negativo (se avisa en la consulta). ${Math.round((Date.now() - t0) / 1000)} s.`,
+    `  Prueba: los ${revisados.length - (lectura ? 2 : 1)} cierres de mes y el ${hasta}${lectura ? ` (el último momento que se puede consultar) y el ${lectura} (el de la lectura)` : ''} pasan la revisión; al momento de la lectura el saldo es el de Maximo. En ${negativos} cierres el cálculo deja algún saldo negativo (se avisa en la consulta). ${Math.round((Date.now() - t0) / 1000)} s.`,
   );
 
   const prisma = new PrismaService();

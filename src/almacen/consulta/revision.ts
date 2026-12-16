@@ -17,7 +17,12 @@ export interface RevisionCorte {
   unidades: number;
 }
 
-/** Los cortes que se revisan: cada cierre de mes del rango de la base y su último momento. */
+/**
+ * Los cortes que se revisan: cada cierre de mes del rango de la base, su
+ * último momento y el de la lectura de Maximo, que puede ser después (desde
+ * el 15-dic el rango llega al cierre del día que se pidió y la lectura es del
+ * día siguiente).
+ */
 export function cortesDeRevision(base: Base): string[] {
   const { desde, hasta } = base.consulta;
   const cortes: string[] = [];
@@ -26,7 +31,8 @@ export function cortesDeRevision(base: Base): string[] {
       const fin = `${new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)}T23:59:59`;
       if (fin >= desde && fin <= hasta) cortes.push(fin);
     }
-  return [...cortes, hasta];
+  const lectura = base.fuente.inicio;
+  return [...cortes, hasta, ...(lectura > hasta ? [lectura] : [])];
 }
 
 const ejemplos = (l: string[]) =>
@@ -89,8 +95,8 @@ export function revisarCorte(base: Base, corte: string): RevisionCorte {
     problemas.push(
       `recepciones con más traslados desde la zona que lo recibido: ${ejemplos(zonaDeMas)}`,
     );
-  // Al momento de la lectura, el saldo es el de Maximo.
-  if (corte === base.consulta.hasta) {
+  // Al momento de la lectura, el saldo es el de Maximo (si el rango termina antes, a su último momento no tiene por qué serlo).
+  if (corte === base.fuente.inicio) {
     const hoy = new Map<string, number>();
     for (const b of base.t.INVBALANCES)
       if (b.CURBAL && b.LOCATION !== ZONA) {
