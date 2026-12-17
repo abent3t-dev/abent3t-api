@@ -341,6 +341,25 @@ export function maximoRqBuyerJoin(alias: string, as = 'rq'): Prisma.Sql {
   ) ${as} ON true`);
 }
 
+/**
+ * Pedido de Ingrid (2026-12-16): las RQ de cada PR, por sus OC. La PR va en
+ * las líneas de la OC (POLINE.PRNUM → `pr_nums`, revisión vigente, cualquier
+ * estatus) y la RQ, en las de la solicitud de cotización (RFQLINE.PONUM →
+ * `maximo_rfqs.po_nums`, sin las obsoletas). Una PR con RQ pero todavía sin
+ * OC no sale: AB_COTIZACIONES no trae RFQLINE.PRNUM. Con varias RQ, todas.
+ * Filas: `prnum`, `rq_nums` (distintas y ordenadas), solo de `prnums`.
+ */
+export function maximoPrRqsSql(prnums: string[]): Prisma.Sql {
+  return Prisma.sql`
+    SELECT pr.prnum, array_agg(DISTINCT q.rfqnum ORDER BY q.rfqnum) AS rq_nums
+    FROM (${CURRENT_MAXIMO_POS}) p
+    CROSS JOIN LATERAL unnest(p.pr_nums) AS pr(prnum)
+    JOIN maximo_rfqs q
+      ON q.superseded_at IS NULL AND q.po_nums @> ARRAY[p.ponum]::text[]
+    WHERE p.pr_nums && ${prnums}::text[] AND pr.prnum = ANY(${prnums}::text[])
+    GROUP BY pr.prnum`;
+}
+
 /** PRNUM que ya tienen OC: las de las OC vigentes no canceladas (G3). */
 export const MAXIMO_PRS_WITH_PO = Prisma.sql`
   SELECT DISTINCT unnest(p.pr_nums) AS prnum

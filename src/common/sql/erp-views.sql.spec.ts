@@ -11,6 +11,7 @@ import {
   maximoPoMonto,
   maximoPrLlegada,
   maximoPrPending,
+  maximoPrRqsSql,
   montoBaseNota,
   poSubtotalColumns,
   sapGestionSql,
@@ -192,5 +193,27 @@ describe('D1 (2026-12-01): la OC de SAP se descuenta solo si su PO sigue viva en
     expect(text(andSapPoCountedOnce('po'))).toBe(
       `AND NOT ${text(sapPoDuplicatedInMaximo('po'))}`,
     );
+  });
+});
+
+describe('Las RQ de cada PR (Ingrid, 2026-12-16): por sus OC', () => {
+  it('la PR en las líneas de la OC vigente y la RQ con el PONUM de esa OC en sus líneas; solo de las PR pedidas', () => {
+    const sql = maximoPrRqsSql(['PR1', 'PR2']);
+    const t = text(sql);
+    expect(t).toContain('FROM ( SELECT DISTINCT ON (ponum');
+    expect(t).toContain('CROSS JOIN LATERAL unnest(p.pr_nums) AS pr(prnum)');
+    expect(t).toContain(
+      'JOIN maximo_rfqs q ON q.superseded_at IS NULL AND q.po_nums @> ARRAY[p.ponum]::text[]',
+    );
+    expect(t).toContain(
+      'WHERE p.pr_nums && ?::text[] AND pr.prnum = ANY(?::text[])',
+    );
+    expect(t).toContain(
+      'array_agg(DISTINCT q.rfqnum ORDER BY q.rfqnum) AS rq_nums',
+    );
+    expect(sql.values).toEqual([
+      ['PR1', 'PR2'],
+      ['PR1', 'PR2'],
+    ]);
   });
 });

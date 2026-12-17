@@ -113,6 +113,11 @@ export const MAXIMO_CONTRACT_FILTER_COLUMNS: ColumnDefs<MaximoContractView> = {
  */
 export const MAXIMO_REQUEST_FILTER_COLUMNS: ColumnDefs<MaximoContractView> = {
   ...MAXIMO_CONTRACT_FILTER_COLUMNS,
+  // pedido de Ingrid (2026-12-16): las RQ de la PR, por sus OC
+  rq: {
+    type: 'text',
+    value: (r) => (r.rq_nums?.length ? r.rq_nums.join(', ') : null),
+  },
   estatus_pr: { type: 'text', value: (r) => r.pr_status },
   solicitud: { type: 'date', value: (r) => r.pr_issue_date },
   aprobacion: { type: 'date', value: (r) => r.pr_approved_at },

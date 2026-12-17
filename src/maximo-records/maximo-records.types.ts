@@ -166,6 +166,11 @@ export interface MaximoContractView extends SupplierFields {
   has_contract: boolean;
   /** I8: alguna OC vigente (no cancelada) usa esta PR. */
   has_po: boolean;
+  /**
+   * Pedido de Ingrid (2026-12-16), solo en la vista de solicitudes: las RQ
+   * de la PR por sus OC (`maximoPrRqsSql`); vacío = sin RQ ligada.
+   */
+  rq_nums?: string[];
   last_changed_at: Date | null;
   last_seen_at: Date;
   raw?: unknown;

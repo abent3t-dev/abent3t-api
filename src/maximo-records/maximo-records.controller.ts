@@ -297,6 +297,16 @@ export const CONTRACT_COLUMNS: ExcelColumn<MaximoContractView>[] = [
 export const REQUEST_COLUMNS: ExcelColumn<MaximoContractView>[] =
   CONTRACT_COLUMNS.flatMap((col): ExcelColumn<MaximoContractView>[] => {
     switch (col.header) {
+      // pedido de Ingrid (2026-12-16): las RQ de la PR, junto a ella
+      case 'PRNUM':
+        return [
+          col,
+          {
+            header: 'RQ',
+            value: (r) => (r.rq_nums ?? []).join(', '),
+            width: 18,
+          },
+        ];
       case 'Contrato':
         return [
           col,

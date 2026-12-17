@@ -14,6 +14,7 @@ import {
   maximoPrInApproval,
   maximoPrLlegada,
   maximoPrPending,
+  maximoPrRqsSql,
 } from '../common/sql/erp-views.sql';
 import { ErpAliasesService } from '../erp-aliases/erp-aliases.service';
 import { MaximoVendorXrefService } from '../erp-vendors/maximo-vendor-xref.service';
@@ -469,12 +470,39 @@ export class MaximoRecordsService {
     const enriched = await this.enrichContracts(
       rows.slice(0, EXPORT_MAX_ROWS).map((row) => this.mapContractRow(row)),
     );
+    // las RQ de la PR, también para el filtro por columna, las facetas y el Excel
+    const withRq = isMaximoRequestsView(query)
+      ? await this.withRqs(enriched)
+      : enriched;
     return {
       rows: query.proveedor
-        ? enriched.filter((r) => r.supplier_key === query.proveedor)
-        : enriched,
+        ? withRq.filter((r) => r.supplier_key === query.proveedor)
+        : withRq,
       truncated: rows.length > EXPORT_MAX_ROWS,
     };
+  }
+
+  /**
+   * Pedido de Ingrid (2026-12-16): la RQ junto a la PR en Solicitudes de
+   * Maximo, por sus OC (`maximoPrRqsSql`); sin RQ ligada, vacío.
+   */
+  private async withRqs(
+    rows: MaximoContractView[],
+  ): Promise<MaximoContractView[]> {
+    const prnums = [
+      ...new Set(rows.map((r) => r.prnum).filter((p): p is string => !!p)),
+    ];
+    const found =
+      prnums.length === 0
+        ? []
+        : await this.prisma.$queryRaw<
+            Array<{ prnum: string; rq_nums: string[] }>
+          >(maximoPrRqsSql(prnums));
+    const byPr = new Map(found.map((f) => [f.prnum, f.rq_nums]));
+    return rows.map((r) => ({
+      ...r,
+      rq_nums: (r.prnum ? byPr.get(r.prnum) : undefined) ?? [],
+    }));
   }
 
   /**
@@ -630,10 +658,11 @@ export class MaximoRecordsService {
         SELECT count(*)::int AS count FROM current c ${where}`),
     ]);
 
+    const data = await this.enrichContracts(
+      rows.map((row) => this.mapContractRow(row)),
+    );
     return {
-      data: await this.enrichContracts(
-        rows.map((row) => this.mapContractRow(row)),
-      ),
+      data: isMaximoRequestsView(query) ? await this.withRqs(data) : data,
       meta: buildMeta(counts[0]?.count ?? 0, page, limit),
     };
   }

@@ -1468,7 +1468,9 @@ describe('Solicitudes Maximo (K4.4, vista=solicitudes)', () => {
     const { service, prisma } = makeService();
     prisma.$queryRaw
       .mockResolvedValueOnce([row()])
-      .mockResolvedValueOnce([{ count: 1 }]);
+      .mockResolvedValueOnce([{ count: 1 }])
+      // las RQ de la PR (pedido de Ingrid del 16-dic)
+      .mockResolvedValueOnce([]);
     const result = await service.listContracts({
       vista: 'solicitudes',
       year: 2026,
@@ -1493,6 +1495,67 @@ describe('Solicitudes Maximo (K4.4, vista=solicitudes)', () => {
     // el conteo usa la misma base
     const [count] = prisma.$queryRaw.mock.calls[1] as SqlCall;
     expect(count.sql).toContain('DISTINCT ON (prnum)');
+  });
+
+  it('la RQ junto a la PR (Ingrid, 16-dic): por sus OC (POLINE.PRNUM → RFQLINE.PONUM), todas si hay varias y vacío si no tiene', async () => {
+    const { service, prisma } = makeService();
+    prisma.$queryRaw
+      .mockResolvedValueOnce([
+        row(),
+        row({ id: 'r-2', prnum: 'PR990003' }),
+        row({ id: 'r-3', prnum: 'PR990004' }),
+      ])
+      .mockResolvedValueOnce([{ count: 3 }])
+      .mockResolvedValueOnce([
+        { prnum: 'PR990002', rq_nums: ['RQ1001', 'RQ1002'] },
+        { prnum: 'PR990004', rq_nums: ['RQ1003'] },
+      ]);
+    const result = await service.listContracts({ vista: 'solicitudes' });
+    expect(result.data.map((r) => [r.prnum, r.rq_nums])).toEqual([
+      ['PR990002', ['RQ1001', 'RQ1002']],
+      ['PR990003', []],
+      ['PR990004', ['RQ1003']],
+    ]);
+    const [rq] = prisma.$queryRaw.mock.calls[2] as SqlCall;
+    const text = rq.sql.replace(/\s+/g, ' ');
+    // la OC vigente de la PR y la RQ cuyas líneas traen el PONUM de esa OC
+    expect(text).toContain('CROSS JOIN LATERAL unnest(p.pr_nums) AS pr(prnum)');
+    expect(text).toContain(
+      'JOIN maximo_rfqs q ON q.superseded_at IS NULL AND q.po_nums @> ARRAY[p.ponum]::text[]',
+    );
+    expect(text).toContain('array_agg(DISTINCT q.rfqnum ORDER BY q.rfqnum)');
+    expect(rq.values).toContainEqual(['PR990002', 'PR990003', 'PR990004']);
+  });
+
+  it('la RQ: en el filtro por columna y en el Excel, junto al número de PR; Contratos no la consulta', async () => {
+    const { service, prisma } = makeService();
+    prisma.$queryRaw
+      .mockResolvedValueOnce([row(), row({ id: 'r-2', prnum: 'PR990003' })])
+      .mockResolvedValueOnce([
+        { prnum: 'PR990002', rq_nums: ['RQ1001', 'RQ1002'] },
+      ]);
+    const filtered = await service.listContracts({
+      vista: 'solicitudes',
+      filters: JSON.stringify({ rq: { in: ['RQ1001, RQ1002'] } }),
+    });
+    expect(filtered.data.map((r) => r.prnum)).toEqual(['PR990002']);
+    expect(REQUEST_COLUMNS.slice(0, 2).map((c) => c.header)).toEqual([
+      'PRNUM',
+      'RQ',
+    ]);
+    const rqColumn = REQUEST_COLUMNS[1];
+    expect(rqColumn.value(filtered.data[0])).toBe('RQ1001, RQ1002');
+    expect(rqColumn.value({ ...filtered.data[0], rq_nums: [] })).toBe('');
+    // el export de Contratos sigue igual
+    expect(CONTRACT_COLUMNS.map((c) => c.header)).not.toContain('RQ');
+
+    prisma.$queryRaw.mockReset();
+    prisma.$queryRaw
+      .mockResolvedValueOnce([row({ has_contract: true, contractnum: '9906' })])
+      .mockResolvedValueOnce([{ count: 1 }]);
+    const contratos = await service.listContracts({});
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(contratos.data[0].rq_nums).toBeUndefined();
   });
 
   it('sin `vista`, Contratos no cambia: vista de contratos y año por la fecha del contrato', async () => {
