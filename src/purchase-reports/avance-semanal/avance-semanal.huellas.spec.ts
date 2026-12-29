@@ -258,11 +258,12 @@ describe('huellas: las páginas por defecto no cambian (JSON y PDF)', () => {
   it('PDF: los textos (con su posición) de las páginas por defecto no cambian', async () => {
     const maximo = await textosDelPdf([maximoDefault]);
     const sap = await textosDelPdf([sapDefault]);
-    // O1: la leyenda de las recibidas es un texto más en la de Maximo
+    // O1: la leyenda de las recibidas es un texto más en la de Maximo. 28-dic:
+    // el porcentaje de la dona va entre paréntesis (cambian las dos huellas).
     expect(maximo).toHaveLength(145);
-    expect(huella(maximo)).toBe('eacb816715363e81');
+    expect(huella(maximo)).toBe('fdd45abd9d60f93d');
     expect(sap).toHaveLength(132);
-    expect(huella(sap)).toBe('94d58aa38c258a2b');
+    expect(huella(sap)).toBe('9d5263d268a228ba');
     const textos = maximo.map(([texto]) => texto);
     const dona = textos.indexOf('Recibidas 2026 por estado');
     expect(textos.slice(dona, dona + 9)).toEqual([
@@ -270,11 +271,11 @@ describe('huellas: las páginas por defecto no cambian (JSON y PDF)', () => {
       '77.8%',
       'atendidas',
       'Cerradas',
-      '5 · 55.6%',
+      '5 (55.6%)',
       'Canceladas',
-      '2 · 22.2%',
+      '2 (22.2%)',
       'Abiertas',
-      '2 · 22.2%',
+      '2 (22.2%)',
     ]);
     expect(textos).toContain(
       'Comparación anual: gestiones recibidas contra atendidas (cerradas + canceladas)',

@@ -308,6 +308,66 @@ describe('PDF: tarjeta de montos (H9, H18)', () => {
   });
 });
 
+describe('PDF: leyenda de la dona (28-dic)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('cada estado lleva su número y el porcentaje entre paréntesis, en un renglón (con «·», «44 · 6.1%» se leía «44.61»)', async () => {
+    const page = buildAvancePage(
+      { gestiones: [], ordenes: [], maximo_no_recibidas: [], sap_desde: null },
+      D('2026-09-21'),
+      'maximo',
+      NOW,
+      AVANCE_OPCIONES,
+    );
+    // las cifras más anchas de un año: miles y un 100%
+    page.estado_anio = {
+      ...page.estado_anio,
+      recibidas: 12_345,
+      cerradas: 12_345,
+      canceladas: 0,
+      abiertas: 0,
+      atendidas: 12_345,
+      atendidas_pct: 100,
+    };
+    const proto = PDFDocument.prototype as unknown as {
+      text: (...args: unknown[]) => unknown;
+    };
+    const original = proto.text;
+    const leyenda: Array<{ texto: string; necesita: number; renglon: number }> =
+      [];
+    jest.spyOn(proto, 'text').mockImplementation(function (
+      this: PDFKit.PDFDocument,
+      ...args: unknown[]
+    ) {
+      const [s, , , opts] = args as [
+        unknown,
+        number,
+        number,
+        { width?: number } | undefined,
+      ];
+      if (typeof s === 'string' && /^[\d,]+ \(\d+(\.\d)?%\)$/.test(s)) {
+        leyenda.push({
+          texto: s,
+          necesita: this.heightOfString(s, {
+            width: opts?.width,
+            lineGap: 0,
+          }),
+          renglon: this.heightOfString('0', { lineGap: 0 }),
+        });
+      }
+      return original.apply(this, args);
+    });
+    await renderAvancePdf([page]);
+
+    expect(leyenda.map((l) => l.texto)).toEqual([
+      '12,345 (100%)',
+      '0 (0%)',
+      '0 (0%)',
+    ]);
+    for (const l of leyenda) expect(l.necesita).toBeLessThan(l.renglon * 1.5);
+  });
+});
+
 describe('PDF: días hábiles (H3)', () => {
   afterEach(() => jest.restoreAllMocks());
 

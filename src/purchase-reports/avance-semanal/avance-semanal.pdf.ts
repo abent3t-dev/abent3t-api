@@ -580,10 +580,12 @@ function donaCard(
   for (const s of items) {
     doc.roundedRect(x + 14, ly + 2, 7, 7, 1.5).fill(s.color);
     text(doc, s.label, x + 25, ly, { size: 7.5, width: labelW });
-    text(doc, `${fmtInt(s.value)} · ${fmtPct(s.pct)}`, x + w - 72, ly, {
+    // El porcentaje entre paréntesis: con un punto medio, «44 · 6.1%» se
+    // leía «44.61» (Ingrid, 28-dic).
+    text(doc, `${fmtInt(s.value)} (${fmtPct(s.pct)})`, x + w - 80, ly, {
       font: F.s,
       size: 7.5,
-      width: 58,
+      width: 66,
       align: 'right',
     });
     ly += 13;
